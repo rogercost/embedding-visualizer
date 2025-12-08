@@ -38,7 +38,7 @@ def preprocess(text: str) -> List[List[str]]:
 
 def prepare_model(documents: List[TaggedDocument]) -> Doc2Vec:
     model = Doc2Vec(
-        vector_size=16,
+        vector_size=40,
         min_count=2,
         window=5,
         negative=5,
@@ -77,7 +77,7 @@ def plot_embeddings(points: np.ndarray, labels: List[str]) -> px.scatter:
     return fig
 
 
-def run_training(target_words: List[str], corpus_url: str, epochs: int = 20, refresh_delay: float = 0.5):
+def run_training(target_words: List[str], corpus_url: str, epochs: int = 30, refresh_delay: float = 0.5):
     raw_text = fetch_corpus(corpus_url)
     documents = preprocess(raw_text)
     model = prepare_model(documents)
