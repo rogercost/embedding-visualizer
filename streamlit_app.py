@@ -15,9 +15,9 @@ DEFAULT_WORDS = "alice, rabbit, queen, wonderland, time, cat"
 
 
 @st.cache_data(show_spinner=False)
-def fetch_corpus() -> str:
+def fetch_corpus(url: str = GUTENBERG_URL) -> str:
     """Download a small public-domain text to use for training."""
-    response = requests.get(GUTENBERG_URL, timeout=10)
+    response = requests.get(url, timeout=10)
     response.raise_for_status()
     return response.text
 
@@ -77,8 +77,8 @@ def plot_embeddings(points: np.ndarray, labels: List[str]) -> px.scatter:
     return fig
 
 
-def run_training(target_words: List[str], epochs: int = 20, refresh_delay: float = 0.5):
-    raw_text = fetch_corpus()
+def run_training(target_words: List[str], corpus_url: str, epochs: int = 20, refresh_delay: float = 0.5):
+    raw_text = fetch_corpus(corpus_url)
     documents = preprocess(raw_text)
     model = prepare_model(documents)
 
@@ -117,13 +117,18 @@ def main():
     )
     targets = [word.strip().lower() for word in word_input.split(",") if word.strip()]
 
-    st.caption("Uses a small excerpt from Project Gutenberg (Alice's Adventures in Wonderland).")
+    corpus_url = st.text_input("Training corpus URL", value=GUTENBERG_URL)
+
+    st.caption("Uses a small excerpt from Project Gutenberg (Alice's Adventures in Wonderland) by default.")
 
     if st.button("Start training", type="primary"):
         if not targets:
             st.error("Please enter at least one word to track.")
             return
-        run_training(targets)
+        if not corpus_url.strip():
+            st.error("Please provide a valid corpus URL.")
+            return
+        run_training(targets, corpus_url)
     else:
         st.info("Enter your words and click Start training to begin.")
 
