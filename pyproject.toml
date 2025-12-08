@@ -1,0 +1,21 @@
+[project]
+name = "embedding-visualizer-streamlit"
+version = "0.1.0"
+description = "A Streamlit application for visualizing the embedding training process."
+dependencies = [
+    "streamlit",
+    "pandas",
+    "numpy",
+    "requests",
+    "openpyxl",
+    "numba",
+    "plotly"
+]
+requires-python = ">=3.9"
+
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["streamlit_app"]
