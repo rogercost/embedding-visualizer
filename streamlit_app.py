@@ -17,17 +17,9 @@ DEFAULT_WORDS = "alice, rabbit, queen, wonderland, time, cat"
 @st.cache_data(show_spinner=False)
 def fetch_corpus() -> str:
     """Download a small public-domain text to use for training."""
-    try:
-        response = requests.get(GUTENBERG_URL, timeout=10)
-        response.raise_for_status()
-        return response.text
-    except requests.RequestException:
-        # Fallback excerpt keeps the demo functional without a network connection
-        return """
-        Alice was beginning to get very tired of sitting by her sister on the bank, and of having nothing to do: once or twice she had peeped into the book her sister was reading, but it had no pictures or conversations in it.
-        So she was considering in her own mind (as well as she could, for the hot day made her feel very sleepy and stupid), whether the pleasure of making a daisy-chain would be worth the trouble of getting up and picking the daisies.
-        The Rabbit actually took a watch out of its waistcoat-pocket, and looked at it, and then hurried on. Alice started to her feet, for it flashed across her mind that she had never before seen a rabbit with either a waistcoat-pocket, or a watch to take out of it.
-        """
+    response = requests.get(GUTENBERG_URL, timeout=10)
+    response.raise_for_status()
+    return response.text
 
 
 def preprocess(text: str) -> List[List[str]]:
@@ -64,9 +56,11 @@ def project_words(model: Doc2Vec, target_words: List[str]) -> Tuple[np.ndarray, 
     if len(available) < 2:
         return np.empty((0, 2)), available
 
-    vectors = np.stack([model.wv[word] for word in available])
     pca = PCA(n_components=2)
-    projected = pca.fit_transform(vectors)
+    pca.fit(model.wv.vectors)
+
+    vectors = np.stack([model.wv[word] for word in available])
+    projected = pca.transform(vectors)
     return projected, available
 
 
