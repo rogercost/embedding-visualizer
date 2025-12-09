@@ -10,7 +10,7 @@ dependencies = [
     "openpyxl",
     "numba",
     "plotly",
-    "gensim",
+    "sentence-transformers",
     "scikit-learn"
 ]
 requires-python = ">=3.9"

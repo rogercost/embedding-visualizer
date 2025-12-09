@@ -1,12 +1,12 @@
 import re
 import time
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 import numpy as np
 import plotly.express as px
 import requests
 import streamlit as st
-from gensim.models.doc2vec import Doc2Vec, TaggedDocument
+from sentence_transformers import SentenceTransformer
 from sklearn.decomposition import PCA
 
 
@@ -22,46 +22,31 @@ def fetch_corpus(url: str = GUTENBERG_URL) -> str:
     return response.text
 
 
-def preprocess(text: str) -> List[List[str]]:
-    """Tokenize the text into simple, lowercased documents for Doc2Vec."""
-    cleaned = re.sub(r"[^a-zA-Z\s]", " ", text.lower())
-    tokens = [tok for tok in cleaned.split() if tok.isalpha()]
-    # Break tokens into short pseudo-sentences
-    window = 40
-    documents: List[TaggedDocument] = []
-    for i in range(0, len(tokens), window):
-        chunk = tokens[i : i + window]
-        if chunk:
-            documents.append(TaggedDocument(words=chunk, tags=[f"doc_{i // window}"]))
-    return documents
+def preprocess(text: str) -> List[str]:
+    """Split text into simple, lowercased sentences for encoding."""
+    sentences = re.split(r"[.!?]", text)
+    cleaned: List[str] = []
+    for sentence in sentences:
+        tokens = re.findall(r"[a-zA-Z']+", sentence.lower())
+        if tokens:
+            cleaned.append(" ".join(tokens))
+    return cleaned
 
 
-def prepare_model(documents: List[TaggedDocument]) -> Doc2Vec:
-    model = Doc2Vec(
-        vector_size=40,
-        min_count=2,
-        window=5,
-        negative=5,
-        sample=1e-3,
-        dm=1,
-        workers=1,
-        epochs=1,  # we train manually per epoch
-    )
-    model.build_vocab(documents)
-    return model
+@st.cache_resource(show_spinner=False)
+def load_model() -> SentenceTransformer:
+    return SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
 
 
-def project_words(model: Doc2Vec, target_words: List[str]) -> Tuple[np.ndarray, List[str]]:
-    available = [word for word in target_words if word in model.wv]
-    if len(available) < 2:
-        return np.empty((0, 2)), available
+def project_embeddings(target_embeddings: Dict[str, np.ndarray]) -> Tuple[np.ndarray, List[str]]:
+    labels = list(target_embeddings.keys())
+    if len(labels) < 2:
+        return np.empty((0, 2)), labels
 
+    vectors = np.stack([target_embeddings[label] for label in labels])
     pca = PCA(n_components=2)
-    pca.fit(model.wv.vectors)
-
-    vectors = np.stack([model.wv[word] for word in available])
-    projected = pca.transform(vectors)
-    return projected, available
+    projected = pca.fit_transform(vectors)
+    return projected, labels
 
 
 def plot_embeddings(points: np.ndarray, labels: List[str]) -> px.scatter:
@@ -77,39 +62,65 @@ def plot_embeddings(points: np.ndarray, labels: List[str]) -> px.scatter:
     return fig
 
 
-def run_training(target_words: List[str], corpus_url: str, epochs: int = 30, refresh_delay: float = 0.5):
+def run_training(
+    target_words: List[str],
+    corpus_url: str,
+    batch_size: int = 24,
+    refresh_delay: float = 0.5,
+):
     raw_text = fetch_corpus(corpus_url)
-    documents = preprocess(raw_text)
-    model = prepare_model(documents)
+    sentences = preprocess(raw_text)
+    model = load_model()
+
+    if not sentences:
+        st.error("No sentences were parsed from the provided corpus.")
+        return
 
     status = st.empty()
     chart = st.empty()
-    progress = st.progress(0.0, text="Building vocabulary...")
+    progress = st.progress(0.0, text="Encoding sentences...")
 
-    for epoch in range(epochs):
-        model.train(documents, total_examples=model.corpus_count, epochs=1)
-        progress.progress((epoch + 1) / epochs, text=f"Training epoch {epoch + 1}/{epochs}")
+    embeddings: Dict[str, List[np.ndarray]] = {word: [] for word in target_words}
+    patterns = {word: re.compile(rf"\b{re.escape(word)}\b") for word in target_words}
 
-        points, labels = project_words(model, target_words)
+    for start in range(0, len(sentences), batch_size):
+        batch = sentences[start : start + batch_size]
+        batch_embeddings = model.encode(batch, convert_to_numpy=True, show_progress_bar=False)
+
+        for sentence, vector in zip(batch, batch_embeddings):
+            for word, pattern in patterns.items():
+                if pattern.search(sentence):
+                    embeddings[word].append(vector)
+
+        processed_sentences = min(start + batch_size, len(sentences))
+
+        averaged_embeddings = {
+            word: np.mean(vectors, axis=0) for word, vectors in embeddings.items() if len(vectors) > 0
+        }
+
+        points, labels = project_embeddings(averaged_embeddings)
         if labels:
             if len(labels) < 2:
-                status.warning("At least two of the chosen words must appear in the corpus to plot PCA.")
+                status.warning("At least two of the chosen words must be observed to plot PCA.")
             else:
                 chart.plotly_chart(plot_embeddings(points, labels), use_container_width=True)
-                status.info(f"Epoch {epoch + 1}: tracking {', '.join(labels)}")
+                status.info(
+                    f"Processed {processed_sentences}/{len(sentences)} sentences; tracking {', '.join(labels)}"
+                )
         else:
-            status.warning("None of the selected words were found in the corpus yet.")
+            status.warning("Selected words have not appeared in the corpus yet.")
 
+        progress.progress(processed_sentences / len(sentences), text="Encoding sentences...")
         time.sleep(refresh_delay)
 
-    st.success("Training complete! You can adjust the words and run again.")
+    st.success("Encoding complete! You can adjust the words and run again.")
 
 
 def main():
-    st.title("Live Doc2Vec Embedding Visualizer")
+    st.title("Live SentenceTransformer Embedding Visualizer")
     st.write(
-        "Train a lightweight Doc2Vec model on a public-domain text and watch your chosen words move "
-        "through a PCA projection in real time."
+        "Encode a public-domain text with a pretrained sentence-transformer and watch your chosen words move "
+        "through a PCA projection in real time as matching sentences are processed."
     )
 
     word_input = st.text_input(
